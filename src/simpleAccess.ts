@@ -1,5 +1,3 @@
-import * as _ from "lodash";
-import Ajv from "ajv";
 import {
     Tuple,
     Role,
@@ -11,11 +9,60 @@ import {
 import { BaseAdapter } from "./adapters";
 import { Utils } from "./core";
 import { PermissionOptions, Permission } from "./types";
-import { roleSchema } from "./validation";
+import { assertValidRole } from "./validation";
 
 const ALL = "*";
 const hasOwn = (obj: object, key: string): boolean =>
     Object.prototype.hasOwnProperty.call(obj, key);
+
+const setScopeKey = (scope: Tuple, key: PropertyKey, value: unknown): void => {
+    if (key in scope && !Object.prototype.hasOwnProperty.call(scope, key)) {
+        Object.defineProperty(scope, key, {
+            value,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+        });
+    } else {
+        scope[key as keyof Tuple] = value;
+    }
+};
+
+const copyScope = (
+    source: Tuple,
+    target: Tuple = {},
+    copies?: WeakMap<object, Tuple>,
+    enumerableKeys?: string[]
+): Tuple => {
+    copies?.set(source, target);
+    const keys = enumerableKeys ?? Reflect.ownKeys(source);
+    for (const key of keys) {
+        if (
+            !enumerableKeys &&
+            !Object.prototype.propertyIsEnumerable.call(source, key)
+        ) {
+            continue;
+        }
+        const value = source[key as keyof Tuple];
+        let result = value;
+        if (value != null && typeof value === "object") {
+            if (!copies) copies = new WeakMap([[source, target]]);
+            result = copies.get(value) ?? value;
+            if (result === value) {
+                const proto = Object.getPrototypeOf(value);
+                if (Array.isArray(value)) {
+                    const array: unknown[] = [];
+                    array.length = value.length;
+                    result = copyScope(value, array, copies);
+                } else if (proto === Object.prototype || proto === null) {
+                    result = copyScope(value, {}, copies);
+                }
+            }
+        }
+        setScopeKey(target, key, result);
+    }
+    return target;
+};
 
 /**
  * SimpleAccess Adapter Class
@@ -24,7 +71,7 @@ const hasOwn = (obj: object, key: string): boolean =>
  */
 export class SimpleAccess<
     R extends [string, string, string],
-    T extends BaseAdapter<R, any>
+    T extends BaseAdapter<R, any>,
 > {
     constructor(private readonly _adapter: T) {
         if (this._adapter == null) {
@@ -42,17 +89,7 @@ export class SimpleAccess<
      * @protected
      */
     protected validateRole(role: Role<R>): void {
-        const validator: Ajv = new Ajv();
-        const isValid = validator.validate(roleSchema, role);
-
-        if (!isValid) {
-            const roleContent =
-                role && role.name ? `, Role name: "${role.name}"\n` : "";
-            throw new ErrorEx(
-                ErrorEx.VALIDATION_ERROR,
-                `Invalid role object schema${roleContent}`
-            );
-        }
+        assertValidRole(role);
     }
 
     /**
@@ -80,146 +117,95 @@ export class SimpleAccess<
         [k: string]: any;
     } {
         const resources: { [k: string]: any } = Object.create(null);
-        if (roles == null || roles.length === 0) {
-            return resources;
-        }
 
-        roles.forEach((role) => {
-            role.resources.forEach((resource) => {
+        for (const role of roles) {
+            for (const resource of role.resources) {
                 let cachedResource = resources[resource.name];
-                // If resource does not exist, add to object
+                if (cachedResource === ALL) continue;
+                if (
+                    resource.actions.length === 1 &&
+                    resource.actions[0] === ALL
+                ) {
+                    resources[resource.name] = ALL;
+                    continue;
+                }
                 if (cachedResource == null) {
                     cachedResource = resources[resource.name] =
                         Object.create(null);
                 }
 
-                // If resource has wildcard action then skip merging actions
-                if (cachedResource["_"] === ALL) {
-                    return;
-                }
-
-                if (
-                    resource.actions.length === 1 &&
-                    _.isString(resource.actions[0]) &&
-                    resource.actions[0] === ALL
-                ) {
-                    resources[resource.name] = ALL;
-                    return;
-                }
-
-                resource.actions.forEach((action) => {
+                for (const action of resource.actions) {
                     const aObj = action as Action<R[2]>;
-                    const currentAction: Action<R[2]> = {
-                        name: aObj.name,
-                        attributes: aObj.attributes
-                            ? Array.from(aObj.attributes)
-                            : [],
-                        scope: aObj.scope ? Object.assign({}, aObj.scope) : {},
-                    };
-                    let cachedAction: Action<R[2]>;
+                    const attributes = aObj.attributes ?? [];
+                    const scope = aObj.scope;
+                    const cached: Action<R[2]> = cachedResource[aObj.name];
 
-                    // If we have all actions allowed no need to proceed
-                    if (resources[resource.name] === ALL) {
-                        return;
+                    if (cached == null) {
+                        cachedResource[aObj.name] = {
+                            name: aObj.name,
+                            attributes: [...attributes],
+                            scope: scope ? copyScope(scope) : {},
+                        };
+                        continue;
                     }
 
-                    cachedAction = resources[resource.name][currentAction.name];
-
-                    if (cachedAction == null) {
-                        resources[resource.name][currentAction.name] =
-                            currentAction;
-                    } else {
-                        // Check and merge attributes
-                        const currentActionAllowAllEx =
-                            currentAction.attributes.length === 1 &&
-                            currentAction.attributes[0] === ALL;
-                        const cachedActionAllowAllEx =
-                            cachedAction.attributes.length === 1 &&
-                            cachedAction.attributes[0] === ALL;
-
-                        if (!cachedActionAllowAllEx) {
-                            if (currentActionAllowAllEx) {
-                                // If action or cached actions = ['*'] then, no need to merge
-                                // We take the most permissive attributes
-                                cachedAction.attributes = [ALL];
-                            } else {
-                                const attributesBuffer = [];
-                                const currentActionAllowAll =
-                                    currentAction.attributes[0] === ALL;
-                                const cachedActionAllowAll =
-                                    cachedAction.attributes[0] === ALL;
-
+                    const cachedAttributes = cached.attributes;
+                    if (
+                        cachedAttributes.length !== 1 ||
+                        cachedAttributes[0] !== ALL
+                    ) {
+                        if (attributes.length === 1 && attributes[0] === ALL) {
+                            cached.attributes = [ALL];
+                        } else if (
+                            attributes[0] === ALL &&
+                            cachedAttributes[0] === ALL
+                        ) {
+                            const shared = [ALL];
+                            for (const attribute of attributes) {
                                 if (
-                                    !currentActionAllowAll &&
-                                    !cachedActionAllowAll
+                                    attribute != null &&
+                                    attribute.startsWith("!") &&
+                                    cachedAttributes.includes(attribute) &&
+                                    !shared.includes(attribute)
                                 ) {
-                                    const projected = _.filter(
-                                        _.union(
-                                            currentAction.attributes,
-                                            cachedAction.attributes
-                                        ),
-                                        (a) => a != null && !a.startsWith("!")
-                                    );
-
-                                    attributesBuffer.push(...projected);
-                                } else if (
-                                    currentActionAllowAll &&
-                                    cachedActionAllowAll
-                                ) {
-                                    const negated = _.filter(
-                                        _.intersection(
-                                            currentAction.attributes,
-                                            cachedAction.attributes
-                                        ),
-                                        (a) => a != null && a.startsWith("!")
-                                    );
-
-                                    attributesBuffer.push(ALL, ...negated);
-                                } else if (
-                                    currentActionAllowAll ||
-                                    cachedActionAllowAll
-                                ) {
-                                    const negated = _.filter(
-                                        _.union(
-                                            currentAction.attributes,
-                                            cachedAction.attributes
-                                        ),
-                                        (a) => a != null && a.startsWith("!")
-                                    );
-
-                                    attributesBuffer.push(ALL, ...negated);
+                                    shared.push(attribute);
                                 }
-
-                                cachedAction.attributes = attributesBuffer;
                             }
-                        }
-
-                        // Check scope
-                        if (currentAction.scope == null) {
-                            currentAction.scope = {};
-                        }
-
-                        const isScopeEmpty =
-                            Object.entries(currentAction.scope).length === 0;
-                        const isCachedScopeEmpty =
-                            Object.entries(cachedAction.scope).length === 0;
-                        if (isScopeEmpty) {
-                            if (!isCachedScopeEmpty) {
-                                cachedAction.scope = {};
-                            }
+                            cached.attributes = shared;
                         } else {
-                            if (!isCachedScopeEmpty) {
-                                Object.entries(currentAction.scope).forEach(
-                                    ([k, v]) => {
-                                        cachedAction.scope[k] = v;
-                                    }
-                                );
-                            }
+                            const combined = [
+                                ...new Set([
+                                    ...attributes,
+                                    ...cachedAttributes,
+                                ]),
+                            ];
+                            cached.attributes =
+                                attributes[0] === ALL ||
+                                cachedAttributes[0] === ALL
+                                    ? [
+                                          ALL,
+                                          ...combined.filter(
+                                              (a) =>
+                                                  a != null && a.startsWith("!")
+                                          ),
+                                      ]
+                                    : combined.filter(
+                                          (a) => a != null && !a.startsWith("!")
+                                      );
                         }
                     }
-                });
-            });
-        });
+
+                    if (Object.keys(cached.scope).length > 0) {
+                        const keys = scope ? Object.keys(scope) : [];
+                        if (keys.length === 0) {
+                            cached.scope = {};
+                        } else {
+                            copyScope(scope, cached.scope, undefined, keys);
+                        }
+                    }
+                }
+            }
+        }
 
         return resources;
     }
@@ -239,12 +225,11 @@ export class SimpleAccess<
      *
      */
     private getPermission(
-        role: Array<R[0]> | R[0],
+        roleNames: Array<R[0]>,
         action: R[2],
         resource: R[1],
         roles: Array<Role<R>>
     ): Permission {
-        const roleNames = Array.isArray(role) ? role : [role];
         const pInfo: PermissionOptions = {
             granted: false,
             access: { roles: roleNames, action, resource },
@@ -253,24 +238,40 @@ export class SimpleAccess<
             scope: {},
         };
 
-        if (roles.length !== roleNames.length) {
-            const diff = _.difference(
-                roleNames,
-                roles.map((r) => r.name)
-            );
+        // Preserve adapter order because later grants can override scope keys.
+        const requested = new Map<string, number>();
+        for (const name of roleNames) {
+            requested.set(name, (requested.get(name) ?? 0) + 1);
+        }
+        const matchedRoles: Array<Role<R>> = [];
+        for (const returnedRole of roles) {
+            const name = returnedRole?.name;
+            const remaining = requested.get(name);
+            if (remaining === undefined) continue;
+            if (remaining === 0) {
+                throw new ErrorEx(
+                    ErrorEx.VALIDATION_ERROR,
+                    `Adapter returned too many roles named "${name}"`
+                );
+            }
+            matchedRoles.push(returnedRole);
+            requested.set(name, remaining - 1);
+        }
+        const found = new Set(matchedRoles.map(({ name }) => name));
+        const missing = [...requested.keys()].filter(
+            (name) => !found.has(name)
+        );
+        if (missing.length > 0) {
             throw new ErrorEx(
                 ErrorEx.VALIDATION_ERROR,
-                `Role(s) [${diff.toString()}] does not exist`
+                `Role(s) [${missing.toString()}] does not exist`
             );
         }
-
         // Validate roles schema
-        for (let i = 0; i < roles.length; i += 1) {
-            this.validateRole(roles[i]);
-        }
+        matchedRoles.forEach((r) => this.validateRole(r));
 
         // Merge roles resource, actions, attributes and scope (if possible)
-        const resources = this.getResources(roles);
+        const resources = this.getResources(matchedRoles);
         pInfo.grants = resources;
 
         // Validate resource & ability, then update permission
@@ -283,8 +284,8 @@ export class SimpleAccess<
             } else if (hasOwn(resources[resource], action)) {
                 // If subject has access specific actions within the resource
                 const { attributes, scope } = resources[resource][action];
-                pInfo.attributes = attributes || [];
-                pInfo.scope = scope || {};
+                pInfo.attributes = attributes;
+                pInfo.scope = scope;
                 pInfo.granted = true;
             }
         }
@@ -306,7 +307,7 @@ export class SimpleAccess<
         action: R[2],
         resource: R[1]
     ): CanReturnType<R, TypeOfClassMethodReturn<T, "getRolesByName">> {
-        const roleNames = Array.isArray(role) ? role : [role];
+        const roleNames = Array.isArray(role) ? [...role] : [role];
 
         roleNames.forEach((r) => {
             if (r == null) {
@@ -318,7 +319,7 @@ export class SimpleAccess<
         });
 
         // Get roles by their names
-        const roles = this._adapter.getRolesByName(roleNames);
+        const roles = this._adapter.getRolesByName([...roleNames]);
 
         const isThenable =
             roles != null &&
@@ -330,7 +331,12 @@ export class SimpleAccess<
             return Promise.resolve(roles).then((rolesArray: Array<Role<R>>) => {
                 // Validate that all roles are available in roles list
                 this.validatedAdapterRoles(rolesArray);
-                return this.getPermission(role, action, resource, rolesArray);
+                return this.getPermission(
+                    roleNames,
+                    action,
+                    resource,
+                    rolesArray
+                );
             }) as CanReturnType<
                 R,
                 TypeOfClassMethodReturn<T, "getRolesByName">
@@ -341,7 +347,7 @@ export class SimpleAccess<
         this.validatedAdapterRoles(roles);
 
         return this.getPermission(
-            role,
+            roleNames,
             action,
             resource,
             roles

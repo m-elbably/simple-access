@@ -1,27 +1,20 @@
-import { expect } from "chai";
-import { before, describe, it } from "mocha";
+import { beforeAll, describe, expect, it } from "vitest";
 import { SimpleAccess, MemoryAdapter, ErrorEx } from "../../src";
 import { RoleDefinition, Roles } from "../data";
 
 let adapter: MemoryAdapter<RoleDefinition>;
 let acl: SimpleAccess<RoleDefinition, typeof adapter>;
 
-before(() => {
+beforeAll(() => {
     adapter = new MemoryAdapter(Roles);
     acl = new SimpleAccess(adapter);
 });
 
 describe("Memory adapter functionalities", () => {
     it("Should return error when passing invalid roles array", async () => {
-        try {
-            const mAdapter = new MemoryAdapter(undefined);
-            const accessControl = new SimpleAccess(adapter);
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        expect(() => new MemoryAdapter(undefined))
+            .to.throw(ErrorEx)
+            .with.property("name", "VALIDATION_ERROR");
     });
 
     it("Should create a new MemoryAdapter instance", async () => {
@@ -39,14 +32,9 @@ describe("Memory adapter functionalities", () => {
     });
 
     it('Should return validation error when calling "getRolesByName" with invalid roles', async () => {
-        try {
-            const result = adapter.getRolesByName(undefined);
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        expect(() => adapter.getRolesByName(undefined))
+            .to.throw(ErrorEx)
+            .with.property("name", "VALIDATION_ERROR");
     });
 
     it('Should return array of roles when calling "getRolesByName"', async () => {

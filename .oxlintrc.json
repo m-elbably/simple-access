@@ -1,0 +1,25 @@
+{
+    "$schema": "./node_modules/oxlint/configuration_schema.json",
+    "plugins": ["typescript", "unicorn", "oxc", "import", "node"],
+    "categories": {
+        "correctness": "error",
+        "suspicious": "error"
+    },
+    "env": { "node": true, "es2022": true },
+    "rules": {
+        "no-underscore-dangle": "off",
+        "typescript/no-extraneous-class": "off",
+        "unicorn/consistent-function-scoping": "off",
+        "no-unused-vars": ["error", { "argsIgnorePattern": "^_" }]
+    },
+    "overrides": [
+        {
+            "files": ["test/**"],
+            "rules": {
+                "no-new": "off",
+                "unicorn/no-thenable": "off"
+            }
+        }
+    ],
+    "ignorePatterns": ["lib/**", "dist/**", "coverage/**"]
+}

@@ -1,5 +1,4 @@
-import { expect } from "chai";
-import { before, describe, it } from "mocha";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ErrorEx, Permission } from "../../src";
 import { RoleDefinition, Roles, ROLES, RESOURCES, PRODUCTS } from "../data";
 import { SimpleAccess, MemoryAdapter } from "../../src";
@@ -7,103 +6,78 @@ import { SimpleAccess, MemoryAdapter } from "../../src";
 let adapter: MemoryAdapter<RoleDefinition>;
 let acl: SimpleAccess<RoleDefinition, typeof adapter>;
 
-before(() => {
+beforeAll(() => {
     adapter = new MemoryAdapter(Roles);
     acl = new SimpleAccess(adapter);
 });
 
 describe("Test core functionalities", () => {
     it("Should return validation error, for invalid adapter", async () => {
-        try {
+        expect(() => {
             new SimpleAccess(undefined);
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        })
+            .to.throw(ErrorEx)
+            .with.property("name", "VALIDATION_ERROR");
     });
 
     it("Should return validation error, for invalid roles schema", async () => {
-        const simpleAccess = new SimpleAccess(
-            new MemoryAdapter([
-                {
-                    name: "support",
-                    resources: [
-                        {
-                            name: "product",
-                            actions: [
-                                {
-                                    name: "read",
-                                    attributes: ["*"],
-                                },
-                            ],
-                        },
-                    ],
-                },
-            ])
-        );
-
-        try {
-            simpleAccess.can([ROLES.SUPPORT], "ready", RESOURCES.PRODUCT);
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        expect(() =>
+            new SimpleAccess(
+                new MemoryAdapter([
+                    {
+                        name: "support",
+                        resources: [
+                            {
+                                name: "product",
+                                actions: [
+                                    {
+                                        name: "read",
+                                        attributes: [], // schema requires minItems: 1
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ])
+            ).can("support", "read", "product")
+        )
+            .to.throw(ErrorEx, "Invalid role object schema")
+            .with.property("name", "VALIDATION_ERROR");
     });
 
     it("Should return validation error, for missing role", async () => {
         const ROLE_NAME = "finance";
-        try {
+        expect(() => {
             // @ts-ignore: Unreachable code error
             acl.can(ROLE_NAME, "create", "product");
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("message")
-                .to.contains(ROLE_NAME);
-        }
+        })
+            .to.throw(ErrorEx, ROLE_NAME)
+            .with.property("name", "VALIDATION_ERROR");
     });
 
     it("Should return validation error object, if role is invalid", async () => {
-        try {
+        expect(() => {
             acl.can(undefined, "read", "product");
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        })
+            .to.throw(ErrorEx)
+            .with.property("name", "VALIDATION_ERROR");
     });
 
     it("Should return validation error object, if one or more roles are invalid", async () => {
-        try {
+        expect(() => {
             acl.can([ROLES.ADMINISTRATOR, undefined], "read", "product");
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        })
+            .to.throw(ErrorEx)
+            .with.property("name", "VALIDATION_ERROR");
     });
 
     it("Should return validation error object, if one or more roles are missing", async () => {
-        try {
+        expect(() => {
             // @ts-ignore: Unreachable code error
             acl.can([ROLES.ADMINISTRATOR, "auditor"], "read", "product");
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        })
+            .to.throw(ErrorEx)
+            .with.property("name", "VALIDATION_ERROR");
     });
 });
 
@@ -139,14 +113,15 @@ describe("Test can functionality with async adapters", () => {
 
         const simpleAccess = new SimpleAccess(new NullPromiseAdapter(Roles));
 
-        try {
-            await simpleAccess.can(ROLES.SUPPORT, "read", RESOURCES.PRODUCT);
-        } catch (e) {
-            expect(e)
-                .to.be.instanceOf(Error)
-                .with.property("name")
-                .to.be.equal(ErrorEx.VALIDATION_ERROR);
-        }
+        const error = await Promise.resolve(
+            simpleAccess.can(ROLES.SUPPORT, "read", RESOURCES.PRODUCT)
+        ).then(
+            (): unknown => null,
+            (e: unknown) => e
+        );
+        expect(error)
+            .to.be.instanceOf(ErrorEx)
+            .with.property("name", "VALIDATION_ERROR");
     });
 });
 describe("Test permission object", () => {
@@ -155,7 +130,7 @@ describe("Test permission object", () => {
     const ACTION_NAME = "update";
     const RESOURCE_NAME = RESOURCES.ORDER;
 
-    before(async () => {
+    beforeAll(async () => {
         permission = acl.can(ROLE_NAME, ACTION_NAME, RESOURCE_NAME);
     });
 
@@ -262,7 +237,7 @@ describe("Test can functionality with overlapped roles - permission access", () 
     const ACTION_NAME = "read";
     const RESOURCE_NAME = RESOURCES.PRODUCT;
 
-    before(async () => {
+    beforeAll(async () => {
         permission = acl.can(ROLE_NAME, ACTION_NAME, RESOURCE_NAME);
     });
 
@@ -287,7 +262,7 @@ describe("Test can functionality with overlapped roles - resources", () => {
     const ACTION_NAME = "read";
     const RESOURCE_NAME = RESOURCES.PRODUCT;
 
-    before(async () => {
+    beforeAll(async () => {
         permission = acl.can(ROLE_NAME, ACTION_NAME, RESOURCE_NAME);
     });
 
@@ -534,14 +509,12 @@ describe("Test can functionality with overlapped roles - scope", () => {
             .eql({});
     });
 
-
     it("Should not mutate role scope definitions after merging overlapped roles", async () => {
         const ROLE_NAME = [ROLES.OPERATION, ROLES.SUPPORT];
         const ACTION_NAME = "read";
         const RESOURCE_NAME = RESOURCES.PRODUCT;
 
-        const operationRoleBefore = acl
-            .adapter
+        const operationRoleBefore = acl.adapter
             .getRolesByName(ROLE_NAME)
             .find((role) => role.name === ROLES.OPERATION) as any;
         const operationResourceBefore = operationRoleBefore.resources.find(
@@ -556,8 +529,7 @@ describe("Test can functionality with overlapped roles - scope", () => {
 
         acl.can(ROLE_NAME, ACTION_NAME, RESOURCE_NAME);
 
-        const operationRoleAfter = acl
-            .adapter
+        const operationRoleAfter = acl.adapter
             .getRolesByName(ROLE_NAME)
             .find((role) => role.name === ROLES.OPERATION) as any;
         const operationResourceAfter = operationRoleAfter.resources.find(
@@ -583,9 +555,9 @@ describe("Test can functionality with overlapped roles - scope", () => {
         const scope: any = {};
 
         roles.forEach((role) => {
-            role.resources.forEach((resource) => {
-                if (resource.name === RESOURCE_NAME) {
-                    resource.actions.forEach((action) => {
+            role.resources.forEach((roleResource) => {
+                if (roleResource.name === RESOURCE_NAME) {
+                    roleResource.actions.forEach((action) => {
                         if (
                             typeof action === "object" &&
                             action.name === ACTION_NAME &&
@@ -618,7 +590,7 @@ describe("Test can functionality with overlapped roles - scope", () => {
 describe("Test data filtration base on permission", () => {
     let permission: Permission;
 
-    before(async () => {
+    beforeAll(async () => {
         permission = acl.can([ROLES.SUPPORT], "read", RESOURCES.PRODUCT);
     });
 
@@ -633,7 +605,7 @@ describe("Test data filtration base on permission", () => {
 describe("Test permission bounded functionalities", () => {
     let permission: Permission;
 
-    before(async () => {
+    beforeAll(async () => {
         permission = acl.can(
             [ROLES.ADMINISTRATOR, ROLES.SUPPORT],
             "read",

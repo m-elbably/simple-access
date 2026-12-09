@@ -57,5 +57,5 @@ export class Permission {
 
 export type CanReturnType<
     R extends [string, string, string],
-    T extends Array<Role<R>> | Promise<Array<Role<R>>>
+    T extends Array<Role<R>> | Promise<Array<Role<R>>>,
 > = T extends Array<Role<R>> ? Permission : Promise<Permission>;

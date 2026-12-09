@@ -9,7 +9,7 @@ import { Role } from "../types";
  */
 export abstract class BaseAdapter<
     R extends [string, string, string],
-    T extends Array<Role<R>> | Promise<Array<Role<R>>>
+    T extends Array<Role<R>> | Promise<Array<Role<R>>>,
 > {
     protected constructor(public name: string) {}
 

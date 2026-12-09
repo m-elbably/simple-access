@@ -9,9 +9,8 @@ type ArrayLengthMutationKeys =
     | "shift"
     | "unshift"
     | number;
-type ArrayItems<T extends Array<any>> = T extends Array<infer TItems>
-    ? TItems
-    : never;
+type ArrayItems<T extends Array<any>> =
+    T extends Array<infer TItems> ? TItems : never;
 
 export type FixedLengthArray<T extends any[]> = Pick<
     T,
@@ -19,7 +18,7 @@ export type FixedLengthArray<T extends any[]> = Pick<
 > & { [Symbol.iterator]: () => IterableIterator<ArrayItems<T>> };
 
 export class ErrorEx extends Error {
-    static VALIDATION_ERROR: "VALIDATION_ERROR";
+    static VALIDATION_ERROR = "VALIDATION_ERROR" as const;
 
     constructor(name: string, message: string) {
         super(message);

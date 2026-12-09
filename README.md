@@ -110,9 +110,16 @@ This library does not handle roles storage and management (Not the library conce
 
 ### Memory Adapter
 Memory adapter is a built-in roles adapter that stores all roles data into memory with simple structure.
+Each `can()` call validates the roles it uses.
 
 ### Implement Custom Roles Adapter
 You can implement your own roles adapter by extending `BaseAdapter` class and implement `getRolesByName` method, considering that the `getRolesByName` can return `Array<Role>` or `Promise<Array<Role>>` and you can define the return type when creating your adapter class.
+
+**Adapter contract**
+- `getRolesByName` receives the requested names in order, including duplicates.
+- Every requested name must be returned, otherwise `can()` throws a `VALIDATION_ERROR` listing the missing roles.
+- Roles outside the request are ignored. The adapter may return each requested name once even if the request repeats it.
+- Matched roles are validated on every `can()` call. Later roles in the adapter response take precedence when scope keys overlap.
 
 
 **Example:**
@@ -123,7 +130,8 @@ export class MemoryAdapter<
     R extends [string, string, string]
 > extends BaseAdapter<R, Array<Role<R>>> {
     private _roles: Array<Role<R>>;
-    private _cache: { [k: string]: Role<R> } = {};
+    // Use a Map, not {}: names like "__proto__" or "constructor" must not hit Object.prototype
+    private _cache = new Map<string, Role<R>>();
 
     constructor(roles: Array<Role<R>>) {
         super("MemoryAdapter");
@@ -139,12 +147,7 @@ export class MemoryAdapter<
         }
 
         this._roles = roles;
-        this._cache = {};
-        // Cache roles by name
-        this._roles.forEach((role: Role<R>) => {
-            // this.validateGrant(grant, true);
-            this._cache[role.name] = role;
-        });
+        this._cache = new Map(roles.map((role) => [role.name, role]));
     }
 
     getRoles(): Array<Role<R>> {
@@ -162,8 +165,9 @@ export class MemoryAdapter<
         }
 
         for (let i = 0; i < names.length; i += 1) {
-            if (this._cache[names[i]] != null) {
-                result.push(this._cache[names[i]]);
+            const role = this._cache.get(names[i]);
+            if (role != null) {
+                result.push(role);
             }
         }
 

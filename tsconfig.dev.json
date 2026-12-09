@@ -1,27 +1,16 @@
 {
     "compilerOptions": {
         "target": "es2017",
-        "module": "commonjs",
+        "module": "esnext",
         "esModuleInterop": true,
-        "declaration": true,
         "allowSyntheticDefaultImports": true,
         "noImplicitAny": true,
-        "moduleResolution": "node",
+        "moduleResolution": "bundler",
         "forceConsistentCasingInFileNames": true,
-        "sourceMap": true,
-        "outDir": "./lib",
-        "baseUrl": "./"
+        "baseUrl": "./",
+        "noEmit": true,
+        "skipLibCheck": true
     },
-    "include": [
-        "src/**/*",
-        "types/**/*",
-        "test/**/*"
-    ],
-    "exclude": [
-        "node_modules/**",
-        "lib"
-    ],
-    "ts-node": {
-        "files": true
-    }
+    "include": ["src/**/*", "types/**/*", "test/**/*"],
+    "exclude": ["node_modules/**", "lib"]
 }

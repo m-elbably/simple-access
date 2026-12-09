@@ -2,10 +2,10 @@ import { BaseAdapter } from "./baseAdapter";
 import { Role, ErrorEx } from "../types";
 
 export class MemoryAdapter<
-    R extends [string, string, string]
+    R extends [string, string, string],
 > extends BaseAdapter<R, Array<Role<R>>> {
     private _roles: Array<Role<R>>;
-    private _cache: { [k: string]: Role<R> } = {};
+    private _cache = new Map<string, Role<R>>();
 
     constructor(roles: Array<Role<R>>) {
         super("MemoryAdapter");
@@ -20,13 +20,10 @@ export class MemoryAdapter<
             );
         }
 
+        const cache = new Map<string, Role<R>>();
+        roles.forEach((role) => cache.set(role.name, role));
         this._roles = roles;
-        this._cache = {};
-        // Cache roles by name
-        this._roles.forEach((role: Role<R>) => {
-            // this.validateGrant(grant, true);
-            this._cache[role.name] = role;
-        });
+        this._cache = cache;
     }
 
     getRoles(): Array<Role<R>> {
@@ -44,8 +41,9 @@ export class MemoryAdapter<
         }
 
         for (let i = 0; i < names.length; i += 1) {
-            if (this._cache[names[i]] != null) {
-                result.push(this._cache[names[i]]);
+            const role = this._cache.get(names[i]);
+            if (role != null) {
+                result.push(role);
             }
         }
 

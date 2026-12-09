@@ -12,15 +12,6 @@
         "outDir": "./lib",
         "baseUrl": "./"
     },
-    "include": [
-        "src/**/*"
-    ],
-    "exclude": [
-        "node_modules/**",
-        "lib",
-        "dist"
-    ],
-    "ts-node": {
-        "files": true
-    }
+    "include": ["src/**/*"],
+    "exclude": ["node_modules/**", "lib", "dist"]
 }
